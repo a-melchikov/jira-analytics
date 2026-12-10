@@ -1,8 +1,17 @@
+import logging
 from collections import Counter
 from datetime import datetime
 from typing import Any
 
 import requests
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+
+logger = logging.getLogger(__name__)
 
 
 def main() -> None:
@@ -12,28 +21,56 @@ def main() -> None:
 
     payload: dict[str, Any] = {
         "fields": ["created", "resolutiondate"],
-        "jql": "project = KAFKA AND statusCategory = Done",
+        "jql": (
+            "project = KAFKA "
+            "AND statusCategory = Done "
+            "AND resolutiondate IS NOT EMPTY "
+            "ORDER BY key ASC"
+        ),
         "maxResults": 100,
         "startAt": 0,
     }
 
-    response = requests.post(url, json=payload, headers=headers, timeout=30)
+    durations: Counter[int] = Counter()
 
-    response.raise_for_status()
+    logger.info("Начало получения задач")
 
-    issues = response.json()["issues"]
-    durations = Counter()
+    with requests.Session() as session:
+        while True:
+            response = session.post(
+                url, json=payload, headers=headers, timeout=30
+            )
+            response.raise_for_status()
 
-    for issue in issues:
-        fields = issue["fields"]
+            data = response.json()
+            issues = data["issues"]
 
-        created: datetime = datetime.fromisoformat(fields["created"])
-        resolved: datetime = datetime.fromisoformat(fields["resolutiondate"])
+            if not issues:
+                break
 
-        days: int = (resolved - created).days
-        durations[days] += 1
+            for issue in issues:
+                fields = issue["fields"]
+
+                created: datetime = datetime.fromisoformat(fields["created"])
+                resolved: datetime = datetime.fromisoformat(fields["resolutiondate"])
+
+                days: int = (resolved - created).days
+                durations[days] += 1
+
+            payload["startAt"] += len(issues)
+
+            logger.info(
+                "Обработано задач: %d/%d",
+                payload["startAt"],
+                data["total"],
+            )
+
+            if payload["startAt"] >= data["total"]:
+                break
 
     result: dict[int, int] = dict(sorted(durations.items()))
+
+    logger.info("Обработка завершена. Всего задач: %d", sum(result.values()))
 
     print(result)
 
