@@ -1,10 +1,11 @@
+import asyncio
 import logging
 from collections import Counter
 from datetime import datetime
 from typing import Any
 
+import aiohttp
 import matplotlib.pyplot as plt
-import requests
 
 logging.basicConfig(
     level=logging.INFO,
@@ -15,10 +16,9 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def main() -> None:
-    url: str = "https://issues.apache.org/jira/rest/api/2/search"
-
-    headers: dict[str, str] = {"Accept": "application/json"}
+async def fetch_issues() -> list[dict[str, Any]]:
+    """Получает все завершённые задачи проекта Kafka."""
+    url = "https://issues.apache.org/jira/rest/api/2/search"
 
     payload: dict[str, Any] = {
         "fields": ["created", "resolutiondate"],
@@ -28,44 +28,80 @@ def main() -> None:
             "AND resolutiondate IS NOT EMPTY "
             "ORDER BY key ASC"
         ),
-        "maxResults": 100,
-        "startAt": 0,
+        "maxResults": 500,
     }
 
-    durations: Counter[int] = Counter()
+    concurrency = 4
 
     logger.info("Начало получения задач")
 
-    with requests.Session() as session:
-        while True:
-            response = session.post(url, json=payload, headers=headers, timeout=30)
-            response.raise_for_status()
+    async with aiohttp.ClientSession(
+        headers={"Accept": "application/json"},
+        timeout=aiohttp.ClientTimeout(total=30),
+        raise_for_status=True,
+    ) as session:
 
-            data = response.json()
-            issues = data["issues"]
+        async def fetch_page(start_at: int) -> dict[str, Any]:
+            async with session.post(
+                url,
+                json={**payload, "startAt": start_at},
+            ) as response:
+                return await response.json()
 
-            if not issues:
-                break
+        first_page = await fetch_page(0)
 
-            for issue in issues:
-                fields = issue["fields"]
+        total: int = first_page["total"]
+        issues: list[dict[str, Any]] = first_page["issues"]
+        page_size: int = len(issues)
 
-                created: datetime = datetime.fromisoformat(fields["created"])
-                resolved: datetime = datetime.fromisoformat(fields["resolutiondate"])
+        logger.info("Получено задач: %d/%d", len(issues), total)
 
-                days: int = (resolved - created).days
-                durations[days] += 1
+        if total == 0:
+            return issues
 
-            payload["startAt"] += len(issues)
+        if page_size == 0:
+            raise RuntimeError("Получена пустая первая страница")
 
-            logger.info(
-                "Обработано задач: %d/%d",
-                payload["startAt"],
-                data["total"],
+        for start_at in range(
+            page_size, total, page_size * concurrency
+        ):
+            pages = await asyncio.gather(
+                *(
+                    fetch_page(offset)
+                    for offset in range(
+                        start_at,
+                        min(start_at + page_size * concurrency, total),
+                        page_size,
+                    )
+                )
             )
 
-            if payload["startAt"] >= data["total"]:
-                break
+            for page in pages:
+                issues.extend(page["issues"])
+
+            logger.info("Получено задач: %d/%d", len(issues), total)
+
+        if len(issues) != total:
+            raise RuntimeError(
+                f"Ожидалось {total} задач, получено {len(issues)}"
+            )
+
+    return issues
+
+
+def main() -> None:
+    issues = asyncio.run(fetch_issues())
+
+    durations: Counter[int] = Counter()
+
+    for issue in issues:
+        fields = issue["fields"]
+
+        created = datetime.fromisoformat(fields["created"])
+        resolved = datetime.fromisoformat(fields["resolutiondate"])
+
+        days = (resolved - created).days
+        durations[days] += 1
 
     intervals: dict[str, tuple[int, int | None]] = {
         "0": (0, 0),
@@ -92,7 +128,10 @@ def main() -> None:
             if days >= lower and (upper is None or days <= upper)
         )
 
-    logger.info("Обработка завершена. Всего задач: %d", sum(result.values()))
+    logger.info(
+        "Обработка завершена. Всего задач: %d",
+        sum(result.values()),
+    )
 
     print(result)
 
