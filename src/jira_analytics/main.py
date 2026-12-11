@@ -60,7 +60,12 @@ def main() -> None:
     except TimeoutError:
         raise SystemExit("Превышено время ожидания ответа Jira") from None
     except (
-        aiohttp.ClientError, OSError, KeyError, TypeError, ValueError, RuntimeError
+        aiohttp.ClientError,
+        OSError,
+        KeyError,
+        TypeError,
+        ValueError,
+        RuntimeError,
     ) as error:
         raise SystemExit(f"Ошибка: {error}") from None
 

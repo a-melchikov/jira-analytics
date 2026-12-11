@@ -6,10 +6,12 @@ from jira_analytics.analytics import calculate_lifetime_distribution, group_by_i
 
 class LifetimeTests(TestCase):
     def test_full_days(self):
-        issue = {"fields": {
-            "created": "2026-01-01T10:00:00+0300",
-            "resolutiondate": "2026-01-03T06:00:00+0000",
-        }}
+        issue = {
+            "fields": {
+                "created": "2026-01-01T10:00:00+0300",
+                "resolutiondate": "2026-01-03T06:00:00+0000",
+            }
+        }
         self.assertEqual(calculate_lifetime_distribution([issue]), Counter({1: 1}))
 
     def test_interval_boundaries(self):

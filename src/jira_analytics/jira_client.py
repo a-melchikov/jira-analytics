@@ -70,8 +70,6 @@ async def fetch_issues(
             logger.info("Получено задач: %d/%d", len(issues), total)
 
         if len(issues) != total:
-            raise RuntimeError(
-                f"Ожидалось {total} задач, получено {len(issues)}"
-            )
+            raise RuntimeError(f"Ожидалось {total} задач, получено {len(issues)}")
 
     return issues
