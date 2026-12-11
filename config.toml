@@ -1,0 +1,8 @@
+[jira]
+base_url = "https://issues.apache.org/jira"
+project = "KAFKA"
+
+[http]
+page_size = 500
+concurrency = 4
+timeout = 30
