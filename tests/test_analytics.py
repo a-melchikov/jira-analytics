@@ -1,7 +1,11 @@
 from collections import Counter
 from unittest import TestCase
 
-from jira_analytics.analytics import calculate_lifetime_distribution, group_by_intervals
+from jira_analytics.analytics import (
+    calculate_lifetime_distribution,
+    calculate_status_distribution,
+    group_by_intervals,
+)
 
 
 class LifetimeTests(TestCase):
@@ -34,3 +38,58 @@ class LifetimeTests(TestCase):
         issue = {"fields": {"created": "2026-01-02", "resolutiondate": "2026-01-01"}}
         with self.assertRaises(ValueError):
             calculate_lifetime_distribution([issue])
+
+
+def status_issue(*changes):
+    return {
+        "fields": {"created": "2026-01-01T00:00", "resolutiondate": "2026-01-03T00:00"},
+        "changelog": {
+            "total": len(changes),
+            "histories": [
+                {
+                    "created": at,
+                    "items": [
+                        {"field": "status", "fromString": previous, "toString": current}
+                    ],
+                }
+                for at, previous, current in changes
+            ],
+        },
+    }
+
+
+class StatusTests(TestCase):
+    def test_sum_before_rounding(self):
+        issue = status_issue(
+            ("2026-01-03T00:00:00.028", "Open", "Resolved"),
+            ("2026-01-01T12:00", "Open", "In Progress"),
+            ("2026-01-02T12:00", "In Progress", "Open"),
+        )
+        issue["changelog"]["histories"][0]["items"].append({"field": "priority"})
+        self.assertEqual(
+            calculate_status_distribution([issue]),
+            {"Open": Counter({1: 1}), "In Progress": Counter({1: 1})},
+        )
+
+    def test_multiple_issues_and_late_changes(self):
+        first = status_issue(
+            ("2026-01-03T00:00", "Open", "Resolved"),
+            ("2026-01-04T00:00", "Resolved", "Closed"),
+        )
+        second = status_issue(("2026-01-01T05:00", "Open", "In Progress"))
+        self.assertEqual(
+            calculate_status_distribution([first, second]),
+            {"Open": Counter({2: 1, 0: 1}), "In Progress": Counter({1: 1})},
+        )
+
+    def test_skip_unreliable_histories(self):
+        truncated = status_issue(("2026-01-02", "Open", "Resolved"))
+        truncated["changelog"]["total"] = 2
+        broken = status_issue(
+            ("2026-01-02", "Open", "In Progress"),
+            ("2026-01-03", "Reopened", "Resolved"),
+        )
+        with self.assertLogs("jira_analytics.analytics", level="WARNING") as logs:
+            result = calculate_status_distribution([truncated, broken, status_issue()])
+        self.assertEqual(result, {})
+        self.assertIn("3", logs.output[0])

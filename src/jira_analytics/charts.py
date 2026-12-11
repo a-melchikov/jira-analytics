@@ -5,7 +5,7 @@ def plot_histogram(
     result: dict[str, int], title: str, xlabel: str, ylabel: str
 ) -> None:
     """Строит гистограмму по готовым интервалам и количеству задач."""
-    plt.figure(figsize=(12, 6))
+    plt.figure(num=title, figsize=(12, 6))
 
     bars = plt.bar(
         list(result.keys()),
@@ -24,4 +24,3 @@ def plot_histogram(
     plt.grid(axis="y", alpha=0.3)
 
     plt.tight_layout()
-    plt.show()

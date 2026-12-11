@@ -1,7 +1,10 @@
-from collections import Counter
-from datetime import datetime
+import logging
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta
 from math import inf
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 INTERVALS = {
     **{str(day): (day, day) for day in range(7)},
@@ -31,6 +34,68 @@ def calculate_lifetime_distribution(issues: list[dict[str, Any]]) -> Counter[int
             raise ValueError(f"Задача {issue.get('key', '?')}: решение раньше создания")
         durations[days] += 1
     return durations
+
+
+def _status_durations(issue: dict[str, Any]) -> dict[str, timedelta]:
+    fields = issue["fields"]
+    start = datetime.fromisoformat(fields["created"])
+    resolved = datetime.fromisoformat(fields["resolutiondate"])
+    changelog = issue.get("changelog")
+    if not changelog or resolved < start:
+        return {}
+    histories = changelog["histories"]
+    if changelog.get("startAt", 0) or len(histories) != changelog["total"]:
+        return {}
+
+    changes = [
+        (
+            datetime.fromisoformat(history["created"]),
+            item["fromString"],
+            item["toString"],
+        )
+        for history in histories
+        for item in history["items"]
+        if item["field"] == "status"
+    ]
+    if not changes:
+        return {}
+
+    changes.sort(key=lambda change: change[0])
+    durations: dict[str, timedelta] = defaultdict(timedelta)
+    status = changes[0][1]
+    for changed, previous, current in changes:
+        if previous != status or changed < start or not previous or not current:
+            return {}
+        end = min(changed, resolved)
+        durations[status] += end - start
+        if end == resolved:
+            break
+        start, status = changed, current
+    else:
+        durations[status] += resolved - start
+    return durations
+
+
+def calculate_status_distribution(
+    issues: list[dict[str, Any]],
+) -> dict[str, Counter[int]]:
+    """Суммирует время задачи в каждом статусе."""
+    distribution: dict[str, Counter[int]] = defaultdict(Counter)
+    skipped = 0
+    for issue in issues:
+        durations = _status_durations(issue)
+        if not durations:
+            skipped += 1
+            continue
+        for status, duration in durations.items():
+            distribution[status][duration.days] += 1
+
+    if skipped:
+        logger.warning(
+            "Пропущено задач с неполной или противоречивой историей статусов: %d",
+            skipped,
+        )
+    return dict(distribution)
 
 
 def group_by_intervals(durations: Counter[int]) -> dict[str, int]:

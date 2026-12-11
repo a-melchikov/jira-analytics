@@ -6,8 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
+import matplotlib.pyplot as plt
 
-from jira_analytics.analytics import calculate_lifetime_distribution, group_by_intervals
+from jira_analytics.analytics import (
+    calculate_lifetime_distribution,
+    calculate_status_distribution,
+    group_by_intervals,
+)
 from jira_analytics.charts import plot_histogram
 from jira_analytics.jira_client import fetch_issues
 
@@ -49,6 +54,7 @@ def main() -> None:
                     "ORDER BY key ASC"
                 ),
                 fields=["created", "resolutiondate"],
+                expand=["changelog"],
                 base_url=jira["base_url"],
                 **config["http"],
             )
@@ -57,6 +63,7 @@ def main() -> None:
             logger.info("Нет завершённых задач с датой решения")
             return
         result = group_by_intervals(calculate_lifetime_distribution(issues))
+        statuses = calculate_status_distribution(issues)
     except TimeoutError:
         raise SystemExit("Превышено время ожидания ответа Jira") from None
     except (
@@ -70,13 +77,25 @@ def main() -> None:
         raise SystemExit(f"Ошибка: {error}") from None
 
     logger.info("Обработка завершена. Всего задач: %d", sum(result.values()))
-    print(result)
+    print("Время жизни:", result)
     plot_histogram(
         result,
         title="Распределение задач по времени жизни",
         xlabel="Время жизни задачи, полные дни",
         ylabel="Количество задач",
     )
+
+    for status, durations in statuses.items():
+        counts = group_by_intervals(durations)
+        print(f"{status}:", counts)
+        plot_histogram(
+            counts,
+            title=f"Распределение задач по времени в статусе «{status}»",
+            xlabel="Время в статусе, полные дни",
+            ylabel="Количество задач",
+        )
+
+    plt.show()
 
 
 if __name__ == "__main__":
