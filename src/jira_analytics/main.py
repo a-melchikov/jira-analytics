@@ -13,7 +13,7 @@ from jira_analytics.analytics import (
     calculate_status_distribution,
     group_by_intervals,
 )
-from jira_analytics.charts import plot_histogram
+from jira_analytics.charts import plot_histogram, plot_status_histograms
 from jira_analytics.jira_client import fetch_issues
 
 logger = logging.getLogger(__name__)
@@ -85,15 +85,12 @@ def main() -> None:
         ylabel="Количество задач",
     )
 
-    for status, durations in statuses.items():
-        counts = group_by_intervals(durations)
+    status_counts = {
+        status: group_by_intervals(durations) for status, durations in statuses.items()
+    }
+    for status, counts in status_counts.items():
         print(f"{status}:", counts)
-        plot_histogram(
-            counts,
-            title=f"Распределение задач по времени в статусе «{status}»",
-            xlabel="Время в статусе, полные дни",
-            ylabel="Количество задач",
-        )
+    plot_status_histograms(status_counts)
 
     plt.show()
 
