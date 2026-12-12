@@ -183,3 +183,19 @@ def calculate_time_spent_distribution(issues: list[dict[str, Any]]) -> Counter[i
         if seconds is not None and seconds > 0:
             counts[seconds] += 1
     return counts
+
+
+def calculate_priority_distribution(issues: list[dict[str, Any]]) -> dict[str, int]:
+    """Считает задачи по приоритетам, сохраняя нестандартные и пустые значения."""
+    counts = Counter()
+    for issue in issues:
+        priority = issue["fields"].get("priority") or {}
+        counts[priority.get("name") or "Не указан"] += 1
+
+    order = ("Blocker", "Critical", "Major", "Minor", "Trivial")
+    result = {name: counts.pop(name) for name in order if name in counts}
+    missing = counts.pop("Не указан", 0)
+    result.update(sorted(counts.items()))
+    if missing:
+        result["Не указан"] = missing
+    return result

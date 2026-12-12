@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 from jira_analytics.analytics import (
     calculate_daily_statistics,
     calculate_lifetime_distribution,
+    calculate_priority_distribution,
     calculate_status_distribution,
     calculate_time_spent_distribution,
     calculate_top_users,
@@ -65,6 +66,7 @@ def main() -> None:
                     "assignee",
                     "reporter",
                     "timespent",
+                    "priority",
                 ],
                 base_url=jira["base_url"],
                 **config["http"],
@@ -76,6 +78,7 @@ def main() -> None:
 
         daily = calculate_daily_statistics(issues)
         top_users = calculate_top_users(issues)
+        priorities = calculate_priority_distribution(issues)
         done = [
             issue
             for issue in issues
@@ -152,6 +155,12 @@ def main() -> None:
         )
     else:
         logger.info("Нет завершённых задач с зарегистрированными трудозатратами")
+    plot_histogram(
+        priorities,
+        title="Распределение задач по приоритетам",
+        xlabel="Приоритет (Priority)",
+        ylabel="Количество задач",
+    )
     plt.show()
 
 

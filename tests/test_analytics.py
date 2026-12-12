@@ -5,6 +5,7 @@ from unittest import TestCase
 from jira_analytics.analytics import (
     calculate_daily_statistics,
     calculate_lifetime_distribution,
+    calculate_priority_distribution,
     calculate_status_distribution,
     calculate_time_spent_distribution,
     calculate_top_users,
@@ -185,3 +186,31 @@ class TimeSpentTests(TestCase):
             {"fields": fields} for fields in ({}, {"timespent": None}, {"timespent": 0})
         ]
         self.assertEqual(calculate_time_spent_distribution(issues), Counter())
+
+
+class PriorityTests(TestCase):
+    def test_priority_order_and_counts(self):
+        issues = [
+            {"fields": {"priority": {"name": name}}}
+            for name in ("Minor", "Major", "Blocker", "Major", "Critical", "Trivial")
+        ]
+        counts = calculate_priority_distribution(issues)
+        self.assertEqual(
+            list(counts), ["Blocker", "Critical", "Major", "Minor", "Trivial"]
+        )
+        self.assertEqual(counts["Major"], 2)
+        self.assertEqual(sum(counts.values()), len(issues))
+
+    def test_missing_and_custom_priorities(self):
+        issues = [
+            {"fields": {"priority": None}},
+            {"fields": {"priority": {"name": "High"}}},
+            {"fields": {}},
+        ]
+        self.assertEqual(
+            list(calculate_priority_distribution(issues).items()),
+            [("High", 1), ("Не указан", 2)],
+        )
+
+    def test_empty_project(self):
+        self.assertEqual(calculate_priority_distribution([]), {})
