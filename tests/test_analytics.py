@@ -6,6 +6,7 @@ from jira_analytics.analytics import (
     calculate_daily_statistics,
     calculate_lifetime_distribution,
     calculate_status_distribution,
+    calculate_top_users,
     group_by_intervals,
 )
 
@@ -132,3 +133,37 @@ class DailyStatisticsTests(TestCase):
 
     def test_empty_project(self):
         self.assertEqual(calculate_daily_statistics([]).dates, [])
+
+
+class TopUsersTests(TestCase):
+    def test_count_each_participant_once_per_issue(self):
+        alice = {"key": "a", "displayName": "Анна"}
+        bob = {"key": "b", "displayName": "Борис"}
+        issues = [
+            {"fields": {"assignee": alice, "reporter": alice}},
+            {"fields": {"assignee": bob, "reporter": alice}},
+            {"fields": {"assignee": None, "reporter": alice}},
+            {"fields": {"assignee": None, "reporter": None}},
+        ]
+        self.assertEqual(calculate_top_users(issues), [("Анна", 3), ("Борис", 1)])
+
+    def test_distinct_accounts_with_same_name(self):
+        issues = [
+            {"fields": {"assignee": {"key": key, "displayName": "Иван", "name": login}}}
+            for key, login in [("1", "ivan1"), ("2", "ivan2")]
+        ]
+        self.assertEqual(
+            calculate_top_users(issues), [("Иван (ivan1)", 1), ("Иван (ivan2)", 1)]
+        )
+
+    def test_select_top_30(self):
+        issues = [
+            {"fields": {"reporter": {"key": str(i), "displayName": str(i)}}}
+            for i in range(31)
+        ]
+        top = calculate_top_users(issues + [issues[-1]])
+        self.assertEqual(len(top), 30)
+        self.assertEqual(top[0], ("30", 2))
+
+    def test_no_participants(self):
+        self.assertEqual(calculate_top_users([{"fields": {}}]), [])

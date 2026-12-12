@@ -148,3 +148,28 @@ def calculate_daily_statistics(issues: list[dict[str, Any]]) -> DailyStatistics:
         list(accumulate(created_counts)),
         list(accumulate(closed_counts)),
     )
+
+
+def calculate_top_users(issues: list[dict[str, Any]]) -> list[tuple[str, int]]:
+    """Считает задачу один раз для каждого исполнителя или автора."""
+    counts = Counter()
+    users = {}
+    for issue in issues:
+        fields = issue["fields"]
+        participants = {
+            user["key"]: user
+            for user in (fields.get("assignee"), fields.get("reporter"))
+            if user
+        }
+        users.update(participants)
+        counts.update(participants.keys())
+
+    top = counts.most_common(30)
+    names = Counter(users[key]["displayName"] for key, _ in top)
+    result = []
+    for key, count in top:
+        name = users[key]["displayName"]
+        if names[name] > 1:
+            name = f"{name} ({users[key].get('name') or key})"
+        result.append((name, count))
+    return result

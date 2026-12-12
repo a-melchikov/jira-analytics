@@ -12,12 +12,14 @@ from jira_analytics.analytics import (
     calculate_daily_statistics,
     calculate_lifetime_distribution,
     calculate_status_distribution,
+    calculate_top_users,
     group_by_intervals,
 )
 from jira_analytics.charts import (
     plot_daily_statistics,
     plot_histogram,
     plot_status_histograms,
+    plot_top_users,
 )
 from jira_analytics.jira_client import fetch_issues
 
@@ -54,7 +56,7 @@ def main() -> None:
         issues = asyncio.run(
             fetch_issues(
                 jql=f"{project} ORDER BY key ASC",
-                fields=["created", "resolutiondate", "status"],
+                fields=["created", "resolutiondate", "status", "assignee", "reporter"],
                 base_url=jira["base_url"],
                 **config["http"],
             )
@@ -64,6 +66,7 @@ def main() -> None:
             return
 
         daily = calculate_daily_statistics(issues)
+        top_users = calculate_top_users(issues)
         done = [
             issue
             for issue in issues
@@ -124,6 +127,7 @@ def main() -> None:
     plot_status_histograms(status_counts)
 
     plot_daily_statistics(daily)
+    plot_top_users(top_users)
     plt.show()
 
 

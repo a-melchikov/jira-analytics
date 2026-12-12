@@ -86,3 +86,24 @@ def plot_daily_statistics(stats: DailyStatistics) -> None:
             stats.dates, [day.strftime("%d.%m.%Y") for day in stats.dates]
         )
     cumulative.set_xlabel("Календарные дни (UTC)")
+
+
+def plot_top_users(users: list[tuple[str, int]]) -> None:
+    """Показывает пользователей с наибольшим количеством задач."""
+    if not users:
+        return
+
+    names, counts = zip(*users)
+    _, ax = plt.subplots(figsize=(12, 9), layout="constrained")
+    bars = ax.barh(range(len(users)), counts, color="#2171b5")
+    ax.set_yticks(range(len(users)), names, fontsize=9)
+    ax.invert_yaxis()
+    ax.bar_label(bars, padding=4, fontsize=9)
+    ax.set_title(
+        f"Топ-{len(users)} пользователей по числу задач в роли исполнителя или автора"
+    )
+    ax.set_xlabel("Количество задач")
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_axisbelow(True)
+    ax.grid(axis="x", alpha=0.25)
+    ax.margins(x=0.08, y=0.015)
