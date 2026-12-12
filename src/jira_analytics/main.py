@@ -9,11 +9,16 @@ import aiohttp
 import matplotlib.pyplot as plt
 
 from jira_analytics.analytics import (
+    calculate_daily_statistics,
     calculate_lifetime_distribution,
     calculate_status_distribution,
     group_by_intervals,
 )
-from jira_analytics.charts import plot_histogram, plot_status_histograms
+from jira_analytics.charts import (
+    plot_daily_statistics,
+    plot_histogram,
+    plot_status_histograms,
+)
 from jira_analytics.jira_client import fetch_issues
 
 logger = logging.getLogger(__name__)
@@ -45,25 +50,46 @@ def main() -> None:
     try:
         config = load_config(Path("config.toml"))
         jira = config["jira"]
+        project = f"project = {jira['project']}"
         issues = asyncio.run(
             fetch_issues(
-                jql=(
-                    f"project = {jira['project']} "
-                    "AND statusCategory = Done "
-                    "AND resolutiondate IS NOT EMPTY "
-                    "ORDER BY key ASC"
-                ),
-                fields=["created", "resolutiondate"],
-                expand=["changelog"],
+                jql=f"{project} ORDER BY key ASC",
+                fields=["created", "resolutiondate", "status"],
                 base_url=jira["base_url"],
                 **config["http"],
             )
         )
         if not issues:
-            logger.info("Нет завершённых задач с датой решения")
+            logger.info("В проекте нет задач")
             return
-        result = group_by_intervals(calculate_lifetime_distribution(issues))
-        statuses = calculate_status_distribution(issues)
+
+        daily = calculate_daily_statistics(issues)
+        done = [
+            issue
+            for issue in issues
+            if issue["fields"]["status"]["statusCategory"]["key"] == "done"
+            and issue["fields"]["resolutiondate"]
+        ]
+        result = group_by_intervals(calculate_lifetime_distribution(done))
+        statuses = {}
+        if done:
+            try:
+                histories = asyncio.run(
+                    fetch_issues(
+                        jql=f"{project} AND statusCategory = Done "
+                        "AND resolutiondate IS NOT EMPTY ORDER BY key ASC",
+                        fields=["created", "resolutiondate"],
+                        expand=["changelog"],
+                        base_url=jira["base_url"],
+                        **config["http"],
+                    )
+                )
+            except (aiohttp.ClientError, TimeoutError, RuntimeError) as error:
+                logger.warning(
+                    "График по статусам недоступен: %s", str(error) or "таймаут"
+                )
+            else:
+                statuses = calculate_status_distribution(histories)
     except TimeoutError:
         raise SystemExit("Превышено время ожидания ответа Jira") from None
     except (
@@ -76,14 +102,19 @@ def main() -> None:
     ) as error:
         raise SystemExit(f"Ошибка: {error}") from None
 
-    logger.info("Обработка завершена. Всего задач: %d", sum(result.values()))
-    print("Время жизни:", result)
-    plot_histogram(
-        result,
-        title="Распределение задач по времени жизни",
-        xlabel="Время жизни задачи, полные дни",
-        ylabel="Количество задач",
+    logger.info(
+        "Всего создано: %d, закрыто: %d",
+        daily.total_created[-1],
+        daily.total_resolved[-1],
     )
+    if done:
+        print("Время жизни:", result)
+        plot_histogram(
+            result,
+            title="Распределение задач по времени жизни",
+            xlabel="Время жизни задачи, полные дни",
+            ylabel="Количество задач",
+        )
 
     status_counts = {
         status: group_by_intervals(durations) for status, durations in statuses.items()
@@ -92,6 +123,7 @@ def main() -> None:
         print(f"{status}:", counts)
     plot_status_histograms(status_counts)
 
+    plot_daily_statistics(daily)
     plt.show()
 
 

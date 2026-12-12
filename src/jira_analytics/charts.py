@@ -1,4 +1,8 @@
 import matplotlib.pyplot as plt
+from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
+from matplotlib.ticker import MaxNLocator
+
+from jira_analytics.analytics import DailyStatistics
 
 
 def plot_histogram(
@@ -49,3 +53,36 @@ def plot_status_histograms(statuses: dict[str, dict[str, int]]) -> None:
         axes[-1, -1].remove()
     fig.supxlabel("Время в статусе, полные дни")
     fig.supylabel("Количество задач")
+
+
+def plot_daily_statistics(stats: DailyStatistics) -> None:
+    """Показывает дневные значения и накопительные итоги"""
+    if not stats.dates:
+        return
+
+    fig, (daily, cumulative) = plt.subplots(
+        2, 1, sharex=True, figsize=(13, 8), layout="constrained"
+    )
+    fig.suptitle("Созданные и закрытые задачи", fontsize=15)
+    for ax, title, created, resolved in (
+        (daily, "За день", stats.created, stats.resolved),
+        (cumulative, "Накопительный итог", stats.total_created, stats.total_resolved),
+    ):
+        marker = "o" if len(stats.dates) < 30 else None
+        ax.plot(stats.dates, created, label="Создано", color="#2171b5", marker=marker)
+        ax.plot(stats.dates, resolved, label="Закрыто", color="#d95f02", marker=marker)
+        ax.set(title=title, ylabel="Количество задач", ylim=(0, None))
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.grid(alpha=0.25)
+        ax.margins(x=0.01)
+
+    daily.legend(loc="upper right", ncols=2)
+    cumulative.legend(loc="upper left")
+    locator = AutoDateLocator(minticks=4, maxticks=12)
+    cumulative.xaxis.set_major_locator(locator)
+    cumulative.xaxis.set_major_formatter(ConciseDateFormatter(locator))
+    if len(stats.dates) < 10:
+        cumulative.set_xticks(
+            stats.dates, [day.strftime("%d.%m.%Y") for day in stats.dates]
+        )
+    cumulative.set_xlabel("Календарные дни (UTC)")

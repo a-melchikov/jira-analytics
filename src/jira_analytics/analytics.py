@@ -1,8 +1,9 @@
 import logging
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from itertools import accumulate
 from math import inf
-from typing import Any
+from typing import Any, NamedTuple
 
 logger = logging.getLogger(__name__)
 
@@ -104,3 +105,46 @@ def group_by_intervals(durations: Counter[int]) -> dict[str, int]:
         label: sum(count for days, count in durations.items() if lower <= days <= upper)
         for label, (lower, upper) in INTERVALS.items()
     }
+
+
+class DailyStatistics(NamedTuple):
+    dates: list[date]
+    created: list[int]
+    resolved: list[int]
+    total_created: list[int]
+    total_resolved: list[int]
+
+
+def calculate_daily_statistics(issues: list[dict[str, Any]]) -> DailyStatistics:
+    """Считает создания и решения по календарным дням"""
+    created = Counter()
+    resolved = Counter()
+    for issue in issues:
+        fields = issue["fields"]
+        opened = datetime.fromisoformat(fields["created"])
+        created[opened.astimezone(UTC).date() if opened.tzinfo else opened.date()] += 1
+        if fields["resolutiondate"]:
+            closed = datetime.fromisoformat(fields["resolutiondate"])
+            if closed < opened:
+                raise ValueError(
+                    f"Задача {issue.get('key', '?')}: решение раньше создания"
+                )
+            resolved[
+                closed.astimezone(UTC).date() if closed.tzinfo else closed.date()
+            ] += 1
+
+    if not created:
+        return DailyStatistics([], [], [], [], [])
+
+    start = min(created)
+    end = max(max(created), max(resolved, default=start))
+    dates = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    created_counts = [created[day] for day in dates]
+    closed_counts = [resolved[day] for day in dates]
+    return DailyStatistics(
+        dates,
+        created_counts,
+        closed_counts,
+        list(accumulate(created_counts)),
+        list(accumulate(closed_counts)),
+    )

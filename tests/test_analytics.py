@@ -1,7 +1,9 @@
 from collections import Counter
+from datetime import date
 from unittest import TestCase
 
 from jira_analytics.analytics import (
+    calculate_daily_statistics,
     calculate_lifetime_distribution,
     calculate_status_distribution,
     group_by_intervals,
@@ -93,3 +95,40 @@ class StatusTests(TestCase):
             result = calculate_status_distribution([truncated, broken, status_issue()])
         self.assertEqual(result, {})
         self.assertIn("3", logs.output[0])
+
+
+class DailyStatisticsTests(TestCase):
+    def test_calendar_gaps_and_totals(self):
+        issues = [
+            {
+                "fields": {
+                    "created": "2026-01-03T00:00Z",
+                    "resolutiondate": "2026-01-03T00:00Z",
+                }
+            },
+            {"fields": {"created": "2026-01-01T00:00Z", "resolutiondate": None}},
+            {
+                "fields": {
+                    "created": "2026-01-01T00:00Z",
+                    "resolutiondate": "2026-01-04T00:00Z",
+                }
+            },
+        ]
+        stats = calculate_daily_statistics(issues)
+        self.assertEqual(stats.dates, [date(2026, 1, i) for i in range(1, 5)])
+        self.assertEqual(stats.created, [2, 0, 1, 0])
+        self.assertEqual(stats.resolved, [0, 0, 1, 1])
+        self.assertEqual(stats.total_created, [2, 2, 3, 3])
+        self.assertEqual(stats.total_resolved, [0, 0, 1, 2])
+
+    def test_unresolved_issue_near_midnight(self):
+        issue = {
+            "fields": {"created": "2026-01-01T01:00+03:00", "resolutiondate": None}
+        }
+        stats = calculate_daily_statistics([issue])
+        self.assertEqual(stats.dates, [date(2025, 12, 31)])
+        self.assertEqual(stats.total_created, [1])
+        self.assertEqual(stats.total_resolved, [0])
+
+    def test_empty_project(self):
+        self.assertEqual(calculate_daily_statistics([]).dates, [])
