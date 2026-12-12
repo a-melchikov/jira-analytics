@@ -45,7 +45,9 @@ def issue_dates(issue: Issue) -> tuple[datetime, datetime | None]:
     raise ValueError(f"Задача {issue.get('key', '?')}: решение раньше создания")
 
 
-async def load_project(config: dict[str, Any]) -> ProjectIssues:
+async def load_project(
+    config: dict[str, Any], *, include_history: bool = True
+) -> ProjectIssues:
     """Загружает задачи проекта и отдельно историю для графика по статусам."""
     jira = config["jira"]
     project = f"project = {jira['project']}"
@@ -62,7 +64,7 @@ async def load_project(config: dict[str, Any]) -> ProjectIssues:
         and issue["fields"]["resolutiondate"]
     ]
     histories = []
-    if completed:
+    if include_history and completed:
         try:
             histories = await fetch_issues(
                 jql=f"{project} AND statusCategory = Done "
