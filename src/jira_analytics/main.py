@@ -12,10 +12,12 @@ from jira_analytics.analytics import (
     calculate_daily_statistics,
     calculate_lifetime_distribution,
     calculate_status_distribution,
+    calculate_time_spent_distribution,
     calculate_top_users,
     group_by_intervals,
 )
 from jira_analytics.charts import (
+    format_time_spent,
     plot_daily_statistics,
     plot_histogram,
     plot_status_histograms,
@@ -56,7 +58,14 @@ def main() -> None:
         issues = asyncio.run(
             fetch_issues(
                 jql=f"{project} ORDER BY key ASC",
-                fields=["created", "resolutiondate", "status", "assignee", "reporter"],
+                fields=[
+                    "created",
+                    "resolutiondate",
+                    "status",
+                    "assignee",
+                    "reporter",
+                    "timespent",
+                ],
                 base_url=jira["base_url"],
                 **config["http"],
             )
@@ -74,6 +83,7 @@ def main() -> None:
             and issue["fields"]["resolutiondate"]
         ]
         result = group_by_intervals(calculate_lifetime_distribution(done))
+        time_spent = calculate_time_spent_distribution(done)
         statuses = {}
         if done:
             try:
@@ -128,6 +138,20 @@ def main() -> None:
 
     plot_daily_statistics(daily)
     plot_top_users(top_users)
+    if time_spent:
+        logger.info(
+            "Задач с зарегистрированными трудозатратами: %d из %d",
+            time_spent.total(),
+            len(done),
+        )
+        plot_histogram(
+            {format_time_spent(s): count for s, count in sorted(time_spent.items())},
+            title="Распределение завершённых задач по трудозатратам",
+            xlabel="Зарегистрированное время на задачу",
+            ylabel="Количество задач",
+        )
+    else:
+        logger.info("Нет завершённых задач с зарегистрированными трудозатратами")
     plt.show()
 
 

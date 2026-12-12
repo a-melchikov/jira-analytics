@@ -6,6 +6,7 @@ from jira_analytics.analytics import (
     calculate_daily_statistics,
     calculate_lifetime_distribution,
     calculate_status_distribution,
+    calculate_time_spent_distribution,
     calculate_top_users,
     group_by_intervals,
 )
@@ -167,3 +168,20 @@ class TopUsersTests(TestCase):
 
     def test_no_participants(self):
         self.assertEqual(calculate_top_users([{"fields": {}}]), [])
+
+
+class TimeSpentTests(TestCase):
+    def test_group_by_exact_duration(self):
+        issues = [
+            {"fields": {"timespent": s}} for s in (10800, 120, 9000, 10800, 172800)
+        ]
+        self.assertEqual(
+            calculate_time_spent_distribution(issues),
+            Counter({120: 1, 9000: 1, 10800: 2, 172800: 1}),
+        )
+
+    def test_no_logged_time(self):
+        issues = [
+            {"fields": fields} for fields in ({}, {"timespent": None}, {"timespent": 0})
+        ]
+        self.assertEqual(calculate_time_spent_distribution(issues), Counter())

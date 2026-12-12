@@ -173,3 +173,13 @@ def calculate_top_users(issues: list[dict[str, Any]]) -> list[tuple[str, int]]:
             name = f"{name} ({users[key].get('name') or key})"
         result.append((name, count))
     return result
+
+
+def calculate_time_spent_distribution(issues: list[dict[str, Any]]) -> Counter[int]:
+    """Группирует завершённые задачи по зарегистрированному времени в секундах."""
+    counts = Counter()
+    for issue in issues:
+        seconds = issue["fields"].get("timespent")
+        if seconds is not None and seconds > 0:
+            counts[seconds] += 1
+    return counts

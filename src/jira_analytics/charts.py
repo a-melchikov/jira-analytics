@@ -25,6 +25,7 @@ def plot_histogram(
     plt.ylabel(ylabel)
 
     plt.gca().set_axisbelow(True)
+    plt.gca().yaxis.set_major_locator(MaxNLocator(integer=True))
     plt.grid(axis="y", alpha=0.3)
 
     plt.tight_layout()
@@ -107,3 +108,11 @@ def plot_top_users(users: list[tuple[str, int]]) -> None:
     ax.set_axisbelow(True)
     ax.grid(axis="x", alpha=0.25)
     ax.margins(x=0.08, y=0.015)
+
+
+def format_time_spent(seconds: int) -> str:
+    """Форматирует трудозатраты без округления и перевода часов в рабочие дни."""
+    hours, remainder = divmod(seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    parts = [(hours, "ч"), (minutes, "мин"), (seconds, "с")]
+    return " ".join(f"{value} {unit}" for value, unit in parts if value) or "0 с"
