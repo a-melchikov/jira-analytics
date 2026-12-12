@@ -1,16 +1,36 @@
 from collections import Counter
 from datetime import date
 from unittest import TestCase
+from unittest.mock import patch
 
-from jira_analytics.analytics import (
-    calculate_daily_statistics,
-    calculate_lifetime_distribution,
-    calculate_priority_distribution,
-    calculate_status_distribution,
-    calculate_time_spent_distribution,
-    calculate_top_users,
-    group_by_intervals,
-)
+from jira_analytics.histograms import group_by_intervals
+from jira_analytics.reports.daily import DailyReport
+from jira_analytics.reports.lifetime import LifetimeReport
+from jira_analytics.reports.priorities import PriorityReport
+from jira_analytics.reports.statuses import StatusReport
+from jira_analytics.reports.time_spent import TimeSpentReport
+from jira_analytics.reports.users import UsersReport
+
+
+class ReportTests(TestCase):
+    def test_skip_empty_selection(self):
+        report = LifetimeReport()
+        with patch.object(report, "calculate") as calculate:
+            report.build([])
+        calculate.assert_not_called()
+
+    def test_build_histogram(self):
+        report = PriorityReport()
+        with patch("jira_analytics.reports.base.plot_histogram") as plot:
+            report.build([{"fields": {"priority": {"name": "Major"}}}])
+        plot.assert_called_once_with(
+            {"Major": 1}, title=report.title, xlabel=report.xlabel
+        )
+
+    def test_skip_empty_histogram(self):
+        with patch("jira_analytics.reports.base.plot_histogram") as plot:
+            TimeSpentReport().build([{"fields": {"timespent": None}}])
+        plot.assert_not_called()
 
 
 class LifetimeTests(TestCase):
@@ -21,7 +41,9 @@ class LifetimeTests(TestCase):
                 "resolutiondate": "2026-01-03T06:00:00+0000",
             }
         }
-        self.assertEqual(calculate_lifetime_distribution([issue]), Counter({1: 1}))
+        self.assertEqual(
+            LifetimeReport().calculate([issue]), group_by_intervals(Counter({1: 1}))
+        )
 
     def test_interval_boundaries(self):
         result = group_by_intervals(Counter([6, 7, 14, 15, 365, 366]))
@@ -33,16 +55,16 @@ class LifetimeTests(TestCase):
         self.assertEqual(sum(result.values()), 6)
 
     def test_empty_selection(self):
-        self.assertEqual(calculate_lifetime_distribution([]), Counter())
+        self.assertEqual(LifetimeReport().calculate([]), group_by_intervals(Counter()))
 
     def test_missing_dates(self):
         with self.assertRaisesRegex(ValueError, "TEST-1"):
-            calculate_lifetime_distribution([{"key": "TEST-1", "fields": {}}])
+            LifetimeReport().calculate([{"key": "TEST-1", "fields": {}}])
 
     def test_resolution_before_creation(self):
         issue = {"fields": {"created": "2026-01-02", "resolutiondate": "2026-01-01"}}
         with self.assertRaises(ValueError):
-            calculate_lifetime_distribution([issue])
+            LifetimeReport().calculate([issue])
 
 
 def status_issue(*changes):
@@ -72,8 +94,11 @@ class StatusTests(TestCase):
         )
         issue["changelog"]["histories"][0]["items"].append({"field": "priority"})
         self.assertEqual(
-            calculate_status_distribution([issue]),
-            {"Open": Counter({1: 1}), "In Progress": Counter({1: 1})},
+            StatusReport().calculate([issue]),
+            {
+                "Open": group_by_intervals(Counter({1: 1})),
+                "In Progress": group_by_intervals(Counter({1: 1})),
+            },
         )
 
     def test_multiple_issues_and_late_changes(self):
@@ -83,8 +108,11 @@ class StatusTests(TestCase):
         )
         second = status_issue(("2026-01-01T05:00", "Open", "In Progress"))
         self.assertEqual(
-            calculate_status_distribution([first, second]),
-            {"Open": Counter({2: 1, 0: 1}), "In Progress": Counter({1: 1})},
+            StatusReport().calculate([first, second]),
+            {
+                "Open": group_by_intervals(Counter({2: 1, 0: 1})),
+                "In Progress": group_by_intervals(Counter({1: 1})),
+            },
         )
 
     def test_skip_unreliable_histories(self):
@@ -94,8 +122,10 @@ class StatusTests(TestCase):
             ("2026-01-02", "Open", "In Progress"),
             ("2026-01-03", "Reopened", "Resolved"),
         )
-        with self.assertLogs("jira_analytics.analytics", level="WARNING") as logs:
-            result = calculate_status_distribution([truncated, broken, status_issue()])
+        with self.assertLogs(
+            "jira_analytics.reports.statuses", level="WARNING"
+        ) as logs:
+            result = StatusReport().calculate([truncated, broken, status_issue()])
         self.assertEqual(result, {})
         self.assertIn("3", logs.output[0])
 
@@ -117,7 +147,7 @@ class DailyStatisticsTests(TestCase):
                 }
             },
         ]
-        stats = calculate_daily_statistics(issues)
+        stats = DailyReport().calculate(issues)
         self.assertEqual(stats.dates, [date(2026, 1, i) for i in range(1, 5)])
         self.assertEqual(stats.created, [2, 0, 1, 0])
         self.assertEqual(stats.resolved, [0, 0, 1, 1])
@@ -128,13 +158,13 @@ class DailyStatisticsTests(TestCase):
         issue = {
             "fields": {"created": "2026-01-01T01:00+03:00", "resolutiondate": None}
         }
-        stats = calculate_daily_statistics([issue])
+        stats = DailyReport().calculate([issue])
         self.assertEqual(stats.dates, [date(2025, 12, 31)])
         self.assertEqual(stats.total_created, [1])
         self.assertEqual(stats.total_resolved, [0])
 
     def test_empty_project(self):
-        self.assertEqual(calculate_daily_statistics([]).dates, [])
+        self.assertEqual(DailyReport().calculate([]).dates, [])
 
 
 class TopUsersTests(TestCase):
@@ -147,7 +177,7 @@ class TopUsersTests(TestCase):
             {"fields": {"assignee": None, "reporter": alice}},
             {"fields": {"assignee": None, "reporter": None}},
         ]
-        self.assertEqual(calculate_top_users(issues), [("Анна", 3), ("Борис", 1)])
+        self.assertEqual(UsersReport().calculate(issues), [("Анна", 3), ("Борис", 1)])
 
     def test_distinct_accounts_with_same_name(self):
         issues = [
@@ -155,7 +185,7 @@ class TopUsersTests(TestCase):
             for key, login in [("1", "ivan1"), ("2", "ivan2")]
         ]
         self.assertEqual(
-            calculate_top_users(issues), [("Иван (ivan1)", 1), ("Иван (ivan2)", 1)]
+            UsersReport().calculate(issues), [("Иван (ivan1)", 1), ("Иван (ivan2)", 1)]
         )
 
     def test_select_top_30(self):
@@ -163,12 +193,12 @@ class TopUsersTests(TestCase):
             {"fields": {"reporter": {"key": str(i), "displayName": str(i)}}}
             for i in range(31)
         ]
-        top = calculate_top_users(issues + [issues[-1]])
+        top = UsersReport().calculate(issues + [issues[-1]])
         self.assertEqual(len(top), 30)
         self.assertEqual(top[0], ("30", 2))
 
     def test_no_participants(self):
-        self.assertEqual(calculate_top_users([{"fields": {}}]), [])
+        self.assertEqual(UsersReport().calculate([{"fields": {}}]), [])
 
 
 class TimeSpentTests(TestCase):
@@ -177,15 +207,15 @@ class TimeSpentTests(TestCase):
             {"fields": {"timespent": s}} for s in (10800, 120, 9000, 10800, 172800)
         ]
         self.assertEqual(
-            calculate_time_spent_distribution(issues),
-            Counter({120: 1, 9000: 1, 10800: 2, 172800: 1}),
+            list(TimeSpentReport().calculate(issues).items()),
+            [("2 мин", 1), ("2 ч 30 мин", 1), ("3 ч", 2), ("48 ч", 1)],
         )
 
     def test_no_logged_time(self):
         issues = [
             {"fields": fields} for fields in ({}, {"timespent": None}, {"timespent": 0})
         ]
-        self.assertEqual(calculate_time_spent_distribution(issues), Counter())
+        self.assertEqual(TimeSpentReport().calculate(issues), {})
 
 
 class PriorityTests(TestCase):
@@ -194,7 +224,7 @@ class PriorityTests(TestCase):
             {"fields": {"priority": {"name": name}}}
             for name in ("Minor", "Major", "Blocker", "Major", "Critical", "Trivial")
         ]
-        counts = calculate_priority_distribution(issues)
+        counts = PriorityReport().calculate(issues)
         self.assertEqual(
             list(counts), ["Blocker", "Critical", "Major", "Minor", "Trivial"]
         )
@@ -208,9 +238,9 @@ class PriorityTests(TestCase):
             {"fields": {}},
         ]
         self.assertEqual(
-            list(calculate_priority_distribution(issues).items()),
+            list(PriorityReport().calculate(issues).items()),
             [("High", 1), ("Не указан", 2)],
         )
 
     def test_empty_project(self):
-        self.assertEqual(calculate_priority_distribution([]), {})
+        self.assertEqual(PriorityReport().calculate([]), {})

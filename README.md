@@ -1,6 +1,6 @@
 # Программное средство для Аналитики задач
 
-Работает через REST API v2 (проект Apache Kafka) и строит разные графики.
+Программа загружает задачи через Jira REST API v2 и строит шесть графиков. По умолчанию выбран проект Apache Kafka.
 
 ## Запуск
 
@@ -9,6 +9,17 @@
 ```bash
 uv run jira-analytics
 ```
+
+## Где искать код графика
+
+| № | График | Модуль | Данные |
+|---|---|---|---|
+| 1 | Время жизни | [lifetime.py](src/jira_analytics/reports/lifetime.py) | Завершённые задачи |
+| 2 | Время в статусах | [statuses.py](src/jira_analytics/reports/statuses.py) | История завершённых задач |
+| 3 | Создание и закрытие по дням | [daily.py](src/jira_analytics/reports/daily.py) | Все задачи |
+| 4 | Топ-30 пользователей | [users.py](src/jira_analytics/reports/users.py) | Все задачи |
+| 5 | Трудозатраты | [time_spent.py](src/jira_analytics/reports/time_spent.py) | Завершённые задачи с зарегистрированным временем |
+| 6 | Приоритеты | [priorities.py](src/jira_analytics/reports/priorities.py) | Все задачи |
 
 ## Настройки
 
