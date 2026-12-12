@@ -20,7 +20,7 @@ requires = ["uv_build>=0.12.12,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-source-include = ["config.toml"]
+source-include = ["config.toml", "scripts/build_dist.py", "scripts/run.sh"]
 
 [dependency-groups]
 dev = [
